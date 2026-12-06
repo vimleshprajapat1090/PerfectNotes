@@ -20,6 +20,21 @@ jobs:
           if [ -z "$f" ]; then echo "settings.gradle.kts not found inside zip"; exit 1; fi
           d=$(dirname "$f")
           echo "dir=$d" >> "$GITHUB_OUTPUT"
+      - name: Auto-fix known compile errors
+        run: |
+          python3 - <<'PY'
+          import glob
+          for p in glob.glob('proj/**/NotesViewModel.kt', recursive=True):
+              s = open(p, encoding='utf-8').read()
+              s = s.replace('Storage.folderName(ctx, uri)', 'try { androidx.documentfile.provider.DocumentFile.fromTreeUri(ctx, uri)?.name ?: "Selected folder" } catch (e: Exception) { "Selected folder" }')
+              s = s.replace('fun setAutoBackup(', 'fun updateAutoBackup(')
+              open(p, 'w', encoding='utf-8').write(s)
+          for p in glob.glob('proj/**/SettingsScreen.kt', recursive=True):
+              s = open(p, encoding='utf-8').read()
+              s = s.replace('vm.setAutoBackup(', 'vm.updateAutoBackup(')
+              open(p, 'w', encoding='utf-8').write(s)
+          print('fixes applied')
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
