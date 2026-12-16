@@ -1,0 +1,51 @@
+name: Build APK
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip project
+        id: find
+        run: |
+          z=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
+          if [ -z "$z" ]; then echo "No zip file found in repo"; exit 1; fi
+          echo "Using $z"
+          mkdir -p proj
+          unzip -oq "$z" -d proj
+          f=$(find proj -name settings.gradle.kts | head -n 1)
+          if [ -z "$f" ]; then echo "settings.gradle.kts not found inside zip"; exit 1; fi
+          d=$(dirname "$f")
+          echo "dir=$d" >> "$GITHUB_OUTPUT"
+      - name: Auto-fix known compile errors
+        run: |
+          python3 - <<'PY'
+          import glob
+          for p in glob.glob('proj/**/NotesViewModel.kt', recursive=True):
+              s = open(p, encoding='utf-8').read()
+              s = s.replace('Storage.folderName(ctx, uri)', 'try { androidx.documentfile.provider.DocumentFile.fromTreeUri(ctx, uri)?.name ?: "Selected folder" } catch (e: Exception) { "Selected folder" }')
+              s = s.replace('fun setAutoBackup(', 'fun updateAutoBackup(')
+              open(p, 'w', encoding='utf-8').write(s)
+          for p in glob.glob('proj/**/SettingsScreen.kt', recursive=True):
+              s = open(p, encoding='utf-8').read()
+              s = s.replace('vm.setAutoBackup(', 'vm.updateAutoBackup(')
+              open(p, 'w', encoding='utf-8').write(s)
+          print('fixes applied')
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build debug APK
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: gradle assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PerfectNote-APK
+          path: ${{ steps.find.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
